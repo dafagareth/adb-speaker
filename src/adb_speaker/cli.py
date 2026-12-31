@@ -22,10 +22,9 @@ IS_WINDOWS = os.name == "nt"
 
 
 def prepare_path():
-    if getattr(sys, "frozen", False):
-        os.environ["PATH"] = (
-            str(Path(sys._MEIPASS) / "bin") + os.pathsep + os.environ.get("PATH", "")
-        )
+    bundle_dir = getattr(sys, "_MEIPASS", None)
+    if getattr(sys, "frozen", False) and bundle_dir:
+        os.environ["PATH"] = str(Path(bundle_dir) / "bin") + os.pathsep + os.environ.get("PATH", "")
 
 
 def main():
