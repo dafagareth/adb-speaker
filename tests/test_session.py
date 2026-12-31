@@ -140,7 +140,13 @@ time.sleep(30)
         for rows, message in [
             ("", r"No ADB devices found.*USB debugging"),
             ("one\tunauthorized\n", r"unauthorized.*tap Allow"),
+            ("????????????\tno permissions\n", r"USB permission.*udev rules"),
+            (
+                "????????????\tno permissions (missing udev rules? user is in the plugdev group)\n",
+                r"USB permission.*udev rules",
+            ),
             ("one\toffline\n", r"offline.*Reconnect"),
+            ("one\tunauthorized\ntwo\tno permissions\n", r"tap Allow.*udev rules"),
             ("one\tunauthorized\ntwo\toffline\n", r"tap Allow.*Reconnect"),
             ("one\tdevice\ntwo\tdevice\n", r"one, two.*--serial SERIAL"),
             ("one\trecovery\n", r"No ADB device is ready.*adb devices"),

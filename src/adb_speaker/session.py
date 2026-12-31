@@ -75,8 +75,14 @@ def choose_device(serial):
         subprocess.run(["adb", "-s", serial, "get-state"], check=True, stdout=subprocess.DEVNULL)
         return ["adb", "-s", serial]
     output = subprocess.check_output(["adb", "devices"], text=True)
-    rows = (line.split(maxsplit=2) for line in output.splitlines()[1:])
-    devices = [(row[0], row[1]) for row in rows if len(row) >= 2]
+    devices = []
+    for line in output.splitlines()[1:]:
+        parts = line.strip().split(maxsplit=1)
+        if len(parts) < 2:
+            continue
+        name, rest = parts[0], parts[1].strip()
+        state = "no permissions" if rest.startswith("no permissions") else rest.split(maxsplit=1)[0]
+        devices.append((name, state))
     ready = [name for name, state in devices if state == "device"]
     if len(ready) == 1:
         return ["adb", "-s", ready[0]]
@@ -95,6 +101,11 @@ def choose_device(serial):
     if "unauthorized" in states:
         hints.append(
             "ADB device unauthorized. Unlock your phone and tap Allow on the USB debugging prompt."
+        )
+    if "no permissions" in states:
+        hints.append(
+            "ADB lacks USB permission for the phone. On Linux, configure Android udev rules "
+            "and reconnect the device."
         )
     if "offline" in states:
         hints.append("ADB device offline. Reconnect the device and try again.")

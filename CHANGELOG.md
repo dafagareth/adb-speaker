@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Detect ADB `no permissions` device states and print a Linux udev permissions hint.
+- Expand Linux portable smoke tests across Ubuntu 22.04, Debian 12, and Fedora 41 containers.
+- Add per-distro Linux prerequisite commands and clarify Linux portable `adb pair` requirements in `README.md`.
+
 ## 0.3.0 — 2026-12-31 (Experimental)
 
 Changes since `v0.2.0`.

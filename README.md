@@ -32,9 +32,10 @@ adb devices
 ```
 
 Enter the pairing code when prompted. Pairing and connection ports may differ;
-use the values shown on your phone. For portable releases, replace `adb` with
-`.\_internal\bin\adb.exe` (Windows) or `./_internal/bin/adb` (Linux).
-Once the connection is listed as `device`, stream to it:
+use the values shown on your phone. For portable Windows releases, replace `adb`
+with `.\_internal\bin\adb.exe`. The portable Linux release bundles Debian's `adb`
+28.0.2, which does not include `adb pair`; use system `adb` (Platform-Tools 30+)
+for wireless pairing on Linux. Once the connection is listed as `device`, stream to it:
 
 ```sh
 adb-speaker stream --serial PHONE_IP:CONNECTION_PORT
@@ -53,14 +54,21 @@ then extract the full archive:
 
 - **Windows:** Double-click `stream.bat` if included, or run `.\adb-speaker.exe stream`
   in CMD or PowerShell. The ZIP bundles Python, the WASAPI capture helper, and ADB.
-- **Linux (x86_64, glibc 2.35+):** `./adb-speaker stream` (bundles Python, ADB, and `parec`; requires PulseAudio or PipeWire-Pulse)
+- **Linux (x86_64, glibc 2.35+):** `./adb-speaker stream` (bundles Python, ADB, and `parec`; requires PulseAudio or PipeWire-Pulse; works across distros such as Debian 12+, Ubuntu 22.04+, Fedora, Arch, and openSUSE)
 
 The Windows launcher keeps the window open on errors. Press Ctrl+C to stop playback.
 
-### From Source (pip install)
+### From Source (pip install — All Linux Distros & Architectures)
 
-Building or running from source does not bundle external tools. Ensure prerequisites are installed:
-- **Linux:** Python 3.10+, `adb`, and `parec` (pulseaudio-utils) on PATH.
+For other Linux distros, older glibc (such as Debian 11), musl (Alpine), or ARM64
+(such as Raspberry Pi), install from source. Building or running from source does not
+bundle external tools. Ensure prerequisites are installed:
+- **Linux:** Python 3.10+, `adb`, and `parec` (with PulseAudio or PipeWire-Pulse):
+  - **Debian / Ubuntu / Mint:** `sudo apt install python3 adb pulseaudio-utils`
+  - **Fedora:** `sudo dnf install python3 android-tools pulseaudio-utils`
+  - **Arch / Manjaro / EndeavourOS:** `sudo pacman -S python android-tools libpulse`
+  - **openSUSE:** `sudo zypper install python3 android-tools pulseaudio-utils`
+  - **Alpine:** `sudo apk add python3 android-tools pulseaudio-utils`
 - **Windows:** Python 3.10+, `adb` on PATH, and compiled [WASAPI helper](docs/internals.md#windows-helper) on PATH.
 
 ```sh
@@ -91,6 +99,7 @@ disconnect, reconnect and run again. One session can run per user.
   install your manufacturer's [OEM USB Driver](https://developer.android.com/studio/run/oem-usb)
   (or [Google USB Driver](https://developer.android.com/studio/run/win-usb) for Pixel devices).
 - **Phone unauthorized:** unlock it and tap **Allow** on the USB debugging prompt.
+- **No USB permissions (Linux):** configure Android udev rules (for example, install `android-sdk-platform-tools-common` on Debian/Ubuntu or `android-udev` on Arch), reload udev, and reconnect the phone.
 - **Phone offline:** reconnect it and try again.
 - **Multiple phones ready:** run `adb-speaker stream --serial SERIAL` with a serial from the error message.
 - **No sound:** check phone volume, then try `tone`. If it works, check desktop
