@@ -1,11 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-31 (Experimental)
 
-- Add a double-click streaming launcher to the Windows portable ZIP. It keeps
-  the console open when startup or playback fails.
-- Show what to do when no ADB device is found, a device is unauthorized or offline,
-  or multiple devices are ready.
+Changes since `v0.2.0`.
+
+- Added an Android `AudioTrack` presentation delay estimator (`presentation_delay`)
+  to Linux `--watch` output, rebuilt the bundled receiver, and added Java and host
+  unit tests.
+- Fixed the Linux relay to resume sending audio immediately after the second periodic
+  clock probe instead of waiting for its reply, reducing receiver input gaps around
+  periodic probes (with regression tests and local pipe checks in `docs/performance.md`).
+- Added a double-click `stream.bat` streaming launcher to the Windows portable ZIP
+  that keeps the console open when startup or playback fails.
+- Clarified ADB device selection errors with actionable steps when no device is found,
+  a device is unauthorized or offline, or multiple devices are ready.
+- Documented experimental wireless ADB setup, `presentation_delay` caveats, and
+  planned Windows improvements; simplified source and build file headers.
+
+Physical Windows hardware (including manual double-click checks for `stream.bat`)
+and physical USB end-to-end latency remain unverified. `--watch` remains Linux-only,
+and Windows capture supports mono/stereo at 48 kHz or below.
 
 ## 0.2.0 — 2026-10-17 (Experimental)
 

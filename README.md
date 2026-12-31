@@ -3,7 +3,7 @@
 My laptop speakers stopped working, so I built this to use my Android phone as a speaker.
 It sends desktop audio through ADB, without installing an Android app.
 USB is recommended; wireless ADB is experimental.
-Version 0.2.0 is experimental on Linux and Windows.
+Version 0.3.0 is experimental on Linux and Windows.
 
 ```mermaid
 flowchart LR

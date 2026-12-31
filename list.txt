@@ -1,9 +1,10 @@
-Planned improvements after v0.2.0, in priority order
+Planned improvements after v0.3.0, in priority order
 
-[ ] 1. Windows double-click launcher
+[x] 1. Windows double-click launcher (bundled in v0.3.0)
     Bundle stream.bat beside adb-speaker.exe. Start streaming using a path
     relative to the launcher and keep the window open after exit so errors
-    remain visible. Test double-click startup, Ctrl+C, and missing devices.
+    remain visible. Manual Windows testing of double-click startup, Ctrl+C,
+    and missing devices remains pending.
 
 [ ] 2. Windows receiver statistics (--watch)
     Keep exec-in for audio and add a separate return channel for statistics.
@@ -21,4 +22,4 @@ Planned improvements after v0.2.0, in priority order
     Keep the existing 48 kHz fast path. Until supported, retain the clear error
     directing users to select 48 kHz in Windows Sound Settings.
 
-These are planned changes, not features included in v0.2.0.
+Items 2 and 3 are planned changes, not features included in v0.3.0.
