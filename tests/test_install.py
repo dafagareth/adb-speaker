@@ -1,6 +1,7 @@
-"""Serve a synthetic Linux release archive over localhost and exercise install.sh.
-Check SHA-256 verification (including CRLF multi-file checksums), installation,
-upgrade, mismatch rejection without clobbering existing files, and uninstall.
+"""Serve synthetic Linux release archives over localhost and exercise install.sh.
+Check SHA-256 verification (including CRLF multi-file checksums), portable install,
+automatic fallback to the source archive when the portable binary cannot run,
+mismatch rejection without clobbering existing files, and uninstall.
 """
 
 # Copyright (c) 2026 dafagareth
@@ -21,7 +22,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "install.sh"
-ARCHIVE = "adb-speaker-linux-x86_64.tar.gz"
+PORTABLE_ARCHIVE = "adb-speaker-linux-x86_64.tar.gz"
+SOURCE_ARCHIVE = "adb-speaker-source.tar.gz"
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -29,22 +31,39 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
-def write_release(directory, version="0.3.0", checksum_override=None, broken_binary=False):
-    stage = directory / "stage"
-    app_dir = stage / "adb-speaker"
-    app_dir.mkdir(parents=True, exist_ok=True)
-    binary = app_dir / "adb-speaker"
-    if broken_binary:
+def write_release(
+    directory,
+    version="0.3.1",
+    portable_checksum=None,
+    source_checksum=None,
+    broken_portable=False,
+):
+    portable_stage = directory / "portable_stage/adb-speaker"
+    portable_stage.mkdir(parents=True, exist_ok=True)
+    binary = portable_stage / "adb-speaker"
+    if broken_portable:
         binary.write_text("#!/bin/sh\nexit 127\n")
     else:
         binary.write_text(f"#!/bin/sh\necho 'adb-speaker {version}'\n")
     binary.chmod(0o755)
-    archive = directory / ARCHIVE
-    with tarfile.open(archive, "w:gz") as tar:
-        tar.add(app_dir, arcname="adb-speaker")
-    digest = checksum_override or hashlib.sha256(archive.read_bytes()).hexdigest()
+    portable = directory / PORTABLE_ARCHIVE
+    with tarfile.open(portable, "w:gz") as tar:
+        tar.add(portable_stage, arcname="adb-speaker")
+
+    source_stage = directory / "source_stage/adb-speaker"
+    source_stage.mkdir(parents=True, exist_ok=True)
+    speaker = source_stage / "speaker.py"
+    speaker.write_text(f"#!/usr/bin/env python3\nprint('adb-speaker {version} (source)')\n")
+    source = directory / SOURCE_ARCHIVE
+    with tarfile.open(source, "w:gz") as tar:
+        tar.add(source_stage, arcname="adb-speaker")
+
+    portable_digest = portable_checksum or hashlib.sha256(portable.read_bytes()).hexdigest()
+    source_digest = source_checksum or hashlib.sha256(source.read_bytes()).hexdigest()
     (directory / "SHA256SUMS").write_bytes(
-        f"{digest}  {ARCHIVE}\n{'0' * 64}  adb-speaker-windows-x86_64.zip\r\n".encode("ascii")
+        f"{portable_digest}  {PORTABLE_ARCHIVE}\n"
+        f"{source_digest}  {SOURCE_ARCHIVE}\n"
+        f"{'0' * 64}  adb-speaker-windows-x86_64.zip\r\n".encode("ascii")
     )
 
 
@@ -89,35 +108,50 @@ class InstallScriptTest(unittest.TestCase):
             timeout=15,
         )
 
-    def test_install_rejects_bad_checksum_and_uninstalls(self):
-        write_release(self.serve_dir, version="0.3.0")
+    def test_install_fallback_checksum_and_uninstall(self):
+        write_release(self.serve_dir, version="0.3.1")
         result = self.run_installer()
         self.assertEqual(result.returncode, 0, result.stderr)
         link = self.bin_dir / "adb-speaker"
         self.assertTrue(link.is_symlink())
         self.assertEqual(
             subprocess.check_output([str(link), "--version"], text=True).strip(),
-            "adb-speaker 0.3.0",
+            "adb-speaker 0.3.1",
         )
 
-        # Bad checksum must fail without removing the working installation.
-        write_release(self.serve_dir, version="0.4.0", checksum_override="f" * 64)
+        # Bad portable checksum must fail without falling back or clobbering existing install.
+        write_release(self.serve_dir, version="0.4.0", portable_checksum="f" * 64)
         bad = self.run_installer()
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("SHA-256 mismatch", bad.stderr)
         self.assertEqual(
             subprocess.check_output([str(link), "--version"], text=True).strip(),
-            "adb-speaker 0.3.0",
+            "adb-speaker 0.3.1",
         )
 
-        # Broken binary on host must fail without clobbering the working installation.
-        write_release(self.serve_dir, version="0.4.0", broken_binary=True)
-        broken = self.run_installer()
-        self.assertNotEqual(broken.returncode, 0)
-        self.assertIn("glibc 2.35+", broken.stderr)
+        # Incompatible portable binary with bad source checksum must also fail safely.
+        write_release(
+            self.serve_dir,
+            version="0.4.0",
+            broken_portable=True,
+            source_checksum="e" * 64,
+        )
+        bad_source = self.run_installer()
+        self.assertNotEqual(bad_source.returncode, 0)
+        self.assertIn("SHA-256 mismatch", bad_source.stderr)
         self.assertEqual(
             subprocess.check_output([str(link), "--version"], text=True).strip(),
-            "adb-speaker 0.3.0",
+            "adb-speaker 0.3.1",
+        )
+
+        # Incompatible portable binary falls back automatically to source archive.
+        write_release(self.serve_dir, version="0.4.0", broken_portable=True)
+        fallback = self.run_installer()
+        self.assertEqual(fallback.returncode, 0, fallback.stderr)
+        self.assertIn("falling back to source install", fallback.stderr)
+        self.assertEqual(
+            subprocess.check_output([str(link), "--version"], text=True).strip(),
+            "adb-speaker 0.4.0 (source)",
         )
 
         # Uninstall cleans up both symlink and install directory, and is idempotent.

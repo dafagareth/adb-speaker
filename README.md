@@ -9,12 +9,12 @@ Version 0.3.1 is experimental on Linux and Windows (USB recommended; wireless AD
 1. Enable **USB debugging** on your phone (Developer Options), plug it in over USB, and tap **Allow**.
 2. Install and run:
 
-- **Linux (x86_64, glibc 2.35+):**
+- **Linux:**
   ```sh
   curl -fsSL https://raw.githubusercontent.com/dafagareth/adb-speaker/main/install.sh | sh
   adb-speaker stream
   ```
-  Uninstall with `curl -fsSL https://raw.githubusercontent.com/dafagareth/adb-speaker/main/install.sh | sh -s -- --uninstall`, or extract the tarball manually from [Releases](https://github.com/dafagareth/adb-speaker/releases). Requires PulseAudio or PipeWire-Pulse; Python, ADB, and `parec` are bundled.
+  Installs the zero-dependency portable bundle on x86_64 Linux (glibc 2.35+), and automatically falls back to the source release on ARM64, Alpine/musl, or older glibc (requires Python 3.10+, `adb`, and `parec`). Requires PulseAudio or PipeWire-Pulse. Uninstall with `curl -fsSL https://raw.githubusercontent.com/dafagareth/adb-speaker/main/install.sh | sh -s -- --uninstall`, or grab the tarball manually from [Releases](https://github.com/dafagareth/adb-speaker/releases).
 
 - **Windows:** Download and extract the ZIP from [Releases](https://github.com/dafagareth/adb-speaker/releases), then double-click `stream.bat` (or run `.\adb-speaker.exe stream`). Python, ADB, and the WASAPI capture helper are bundled.
 
@@ -38,7 +38,7 @@ Portable builds include `adb` at `.\_internal\bin\adb.exe` (Windows) or `~/.loca
 
 ## From source
 
-For ARM64, musl (Alpine), or older glibc Linux distros, install Python 3.10+, `adb`, and `parec` (or the [WASAPI helper](docs/internals.md#windows-helper) on Windows), then run `python -m pip install .` or `python speaker.py stream`.
+To run directly from a git checkout (or on Windows without the portable ZIP), install Python 3.10+, `adb`, and `parec` (or the [WASAPI helper](docs/internals.md#windows-helper) on Windows), then run `python -m pip install .` or `python speaker.py stream`.
 
 ## Troubleshooting
 
