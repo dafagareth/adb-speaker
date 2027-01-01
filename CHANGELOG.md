@@ -1,13 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 — 2027-01-01 (Experimental)
 
-- Detect ADB `no permissions` device states and print a Linux udev permissions hint.
-- Bundle Android Platform-Tools r35.0.0 (`adb`, including `adb pair`) in the Linux portable release instead of Debian's `adb` 28.0.2.
-- Add `install.sh` one-line installer (with SHA-256 verification and `--uninstall`) for Linux x86_64 portable releases.
-- Expand Linux portable smoke tests across Ubuntu 22.04, Debian 12, Fedora 41, Arch Linux, and openSUSE Tumbleweed containers.
-- Simplify `README.md` around the one-line Linux installer; remove scratch `list.txt`.
-- Remove the no-op `--capture` CLI option (capture backend is selected automatically by OS).
+Changes since `v0.3.0`.
+
+- Bundled Android Platform-Tools r35.0.0 (`adb`, including `adb pair`) in the Linux
+  portable release instead of Debian's `adb` 28.0.2.
+- Added `install.sh` one-line installer (with SHA-256 verification and `--uninstall`)
+  for Linux x86_64 portable releases and simplified `README.md` around it.
+- Detected ADB `no permissions` device states and printed a Linux udev permissions hint.
+- Expanded Linux portable smoke tests across Ubuntu 22.04, Debian 12, Fedora 41,
+  Arch Linux, and openSUSE Tumbleweed containers.
+- Accessed PyInstaller's `sys._MEIPASS` safely via `getattr`.
+- Removed the no-op `--capture` CLI option and scratch `list.txt`.
+
+Physical Windows hardware (including manual double-click checks for `stream.bat`)
+and physical USB end-to-end latency remain unverified. `--watch` remains Linux-only,
+and Windows capture supports mono/stereo at 48 kHz or below.
 
 ## 0.3.0 — 2026-12-31 (Experimental)
 

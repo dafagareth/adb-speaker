@@ -2,7 +2,7 @@
 
 My laptop speakers stopped working, so I built this to use my Android phone as a speaker.
 It streams desktop audio over ADB without installing an Android app.
-Version 0.3.0 is experimental on Linux and Windows (USB recommended; wireless ADB is experimental).
+Version 0.3.1 is experimental on Linux and Windows (USB recommended; wireless ADB is experimental).
 
 ## Quick start
 

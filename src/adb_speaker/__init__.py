@@ -5,7 +5,7 @@ Setuptools reads __version__ when building the package.
 # Copyright (c) 2026 dafagareth
 # SPDX-License-Identifier: MIT
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 from .cli import run
 
