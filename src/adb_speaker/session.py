@@ -41,21 +41,8 @@ def receiver_path():
     return dex
 
 
-def capture_command(backend):
-    if backend == "pulse":
-        return [
-            "parec",
-            "--device=@DEFAULT_MONITOR@",
-            "--raw",
-            "--format=s16le",
-            "--rate=48000",
-            "--channels=2",
-            "--latency-msec=5",
-            "--process-time-msec=5",
-            "--client-name=ADB Speaker",
-            "--stream-name=Laptop playback",
-        ]
-    if backend == "wasapi":
+def capture_command():
+    if IS_WINDOWS:
         executable = ROOT / "build/windows/Release/wasapi_capture.exe"
         command = str(executable) if executable.is_file() else shutil.which("wasapi_capture.exe")
         if not command:
@@ -63,7 +50,18 @@ def capture_command(backend):
                 "Windows capture is missing. Build native/windows/wasapi_capture.cpp first."
             )
         return [command]
-    raise ValueError("Unknown capture backend: " + backend)
+    return [
+        "parec",
+        "--device=@DEFAULT_MONITOR@",
+        "--raw",
+        "--format=s16le",
+        "--rate=48000",
+        "--channels=2",
+        "--latency-msec=5",
+        "--process-time-msec=5",
+        "--client-name=ADB Speaker",
+        "--stream-name=Laptop playback",
+    ]
 
 
 def cache_dir():
@@ -320,13 +318,13 @@ def stream_linux(adb, capture, receiver, seconds, watch, clock):
             )
 
 
-def receive(adb, mode, seconds, gain=0.25, watch=False, capture_backend="pulse"):
+def receive(adb, mode, seconds, gain=0.25, watch=False):
     # Serialize sessions across all checkouts to avoid overwriting an active receiver.
     lock_dir = cache_dir()
     lock_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock_name = lock_dir / "session.lock"
     with session_lock(lock_name):
-        capture_args = capture_command(capture_backend) if mode == "stream" else None
+        capture_args = capture_command() if mode == "stream" else None
         dex = receiver_path()
         receiver = capture = None
         label = "adb-speaker-" + os.urandom(4).hex()
@@ -387,7 +385,7 @@ def receive(adb, mode, seconds, gain=0.25, watch=False, capture_backend="pulse")
                 deadline = time.monotonic() + seconds if seconds else None
                 print(
                     "Streaming desktop playback to the phone ("
-                    + capture_backend
+                    + ("wasapi" if IS_WINDOWS else "pulse")
                     + "). Ctrl+C stops it.",
                     flush=True,
                 )

@@ -3,8 +3,11 @@
 ## Unreleased
 
 - Detect ADB `no permissions` device states and print a Linux udev permissions hint.
-- Expand Linux portable smoke tests across Ubuntu 22.04, Debian 12, and Fedora 41 containers.
-- Add per-distro Linux prerequisite commands and clarify Linux portable `adb pair` requirements in `README.md`.
+- Bundle Android Platform-Tools r35.0.0 (`adb`, including `adb pair`) in the Linux portable release instead of Debian's `adb` 28.0.2.
+- Add `install.sh` one-line installer (with SHA-256 verification and `--uninstall`) for Linux x86_64 portable releases.
+- Expand Linux portable smoke tests across Ubuntu 22.04, Debian 12, Fedora 41, Arch Linux, and openSUSE Tumbleweed containers.
+- Simplify `README.md` around the one-line Linux installer; remove scratch `list.txt`.
+- Remove the no-op `--capture` CLI option (capture backend is selected automatically by OS).
 
 ## 0.3.0 — 2026-12-31 (Experimental)
 

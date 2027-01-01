@@ -341,7 +341,6 @@ while True:
                             "stream",
                             0.5,
                             watch=watch,
-                            capture_backend="pulse",
                         )
                         args = json.loads(calls.read_text())
                         self.assertIn("--device=@DEFAULT_MONITOR@", args)
@@ -385,15 +384,12 @@ while True:
                 speaker.wait_ready_windows(["adb"], receiver, "/ready", timeout=0.2)
 
     def test_pulse_command(self):
-        command = speaker.capture_command("pulse")
+        with patch.object(speaker, "IS_WINDOWS", False):
+            command = speaker.capture_command()
         self.assertEqual(command[0], "parec")
         self.assertIn("--rate=48000", command)
         self.assertIn("--channels=2", command)
         self.assertIn("--format=s16le", command)
-
-    def test_unknown_backend_raises_value_error(self):
-        with self.assertRaisesRegex(ValueError, "Unknown capture backend"):
-            speaker.capture_command("invalid")
 
     def test_wasapi_native_helper_and_missing_helper(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -401,15 +397,19 @@ while True:
             helper = root / "build/windows/Release/wasapi_capture.exe"
             helper.parent.mkdir(parents=True)
             helper.touch()
-            with patch.object(speaker, "ROOT", root):
-                self.assertEqual(speaker.capture_command("wasapi"), [str(helper)])
+            with (
+                patch.object(speaker, "IS_WINDOWS", True),
+                patch.object(speaker, "ROOT", root),
+            ):
+                self.assertEqual(speaker.capture_command(), [str(helper)])
             helper.unlink()
             with (
+                patch.object(speaker, "IS_WINDOWS", True),
                 patch.object(speaker, "ROOT", root),
                 patch.object(speaker.shutil, "which", return_value=None),
             ):
                 with self.assertRaisesRegex(RuntimeError, "Windows capture is missing"):
-                    speaker.capture_command("wasapi")
+                    speaker.capture_command()
 
     def test_missing_and_present_receiver(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(speaker, "ASSETS", Path(temp)):

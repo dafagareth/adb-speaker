@@ -1,7 +1,7 @@
 """Add bundled helpers to PATH, then read and check the command-line arguments.
-Choose the capture backend and gain for the requested platform and mode, check
-that the required tools exist, and pass the selected phone to session.receive().
-Report errors to stderr; handle Ctrl+C and SIGTERM by letting the session clean up.
+Choose the gain for the requested mode, check that the required tools exist,
+and pass the selected phone to session.receive(). Report errors to stderr;
+handle Ctrl+C and SIGTERM by letting the session clean up.
 """
 
 # Copyright (c) 2026 dafagareth
@@ -73,49 +73,34 @@ Press Ctrl+C to stop playback. Adjust listening volume on the phone."""
         action="store_true",
         help="Show data rate, buffer size, underruns, and estimated presentation delay (Linux only).",
     )
-    advanced = parser.add_argument_group("Advanced options")
-    advanced.add_argument(
-        "--capture",
-        choices=["pulse", "wasapi"],
-        default=None,
-        help="Capture backend for stream (Linux: pulse; Windows: wasapi).",
-    )
     if len(sys.argv) == 1:
         parser.print_help()
         return
     args = parser.parse_args()
-    expected_backend = "wasapi" if IS_WINDOWS else "pulse"
-    explicit_capture = args.capture
-    args.capture = args.capture or expected_backend
-    if args.mode == "stream" and args.capture != expected_backend:
-        parser.error("Capture backend is not available on this operating system.")
     if args.gain is None:
         args.gain = 1.0 if args.mode == "stream" else 0.25
     if args.watch and args.mode != "stream":
         parser.error("--watch is available only for stream")
     if args.watch and IS_WINDOWS:
         parser.error("--watch is not supported on Windows")
-    if explicit_capture is not None and args.mode != "stream":
-        parser.error("--capture is available only for stream")
     if args.seconds is not None and (
         not math.isfinite(args.seconds) or args.seconds <= 0 or args.mode != "stream"
     ):
         parser.error("--seconds must be positive and is available only for stream")
     if not math.isfinite(args.gain) or not 0 <= args.gain <= 1:
         parser.error("--gain must be between 0 and 1")
-    capture_tools = {"pulse": ["parec"], "wasapi": []}[args.capture]
-    for command in ["adb"] + (capture_tools if args.mode == "stream" else []):
+    required = ["adb", "parec"] if args.mode == "stream" and not IS_WINDOWS else ["adb"]
+    for command in required:
         if not shutil.which(command):
             raise RuntimeError("Required command is missing: " + command)
-    if args.mode == "stream" and args.capture == "wasapi":
-        capture_command("wasapi")
+    if args.mode == "stream" and IS_WINDOWS:
+        capture_command()
     receive(
         choose_device(args.serial),
         args.mode,
         args.seconds,
         args.gain,
         args.watch,
-        args.capture,
     )
 
 

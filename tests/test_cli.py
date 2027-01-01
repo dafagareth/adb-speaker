@@ -33,7 +33,8 @@ class Tests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0)
                 self.assertEqual(result.stderr, "")
                 self.assertIn("stream: forward desktop audio", result.stdout)
-                self.assertIn("Advanced options:", result.stdout)
+                self.assertIn("Streaming options:", result.stdout)
+                self.assertNotIn("--capture", result.stdout)
                 self.assertIn("python3 speaker.py stream", result.stdout)
 
     def test_cli_gain_defaults_and_overrides(self):
@@ -57,31 +58,22 @@ class Tests(unittest.TestCase):
                     None,
                     expected_gain,
                     False,
-                    "wasapi" if os.name == "nt" else "pulse",
                 )
 
-    def test_windows_cli_defaults_to_wasapi(self):
+    def test_windows_stream_checks_wasapi_helper(self):
         with (
             patch.object(speaker, "IS_WINDOWS", True),
             patch.object(sys, "argv", ["adb-speaker", "stream"]),
             patch.object(speaker.shutil, "which", return_value="/fake/adb"),
-            patch.object(speaker, "capture_command", return_value=["wasapi_capture.exe"]),
+            patch.object(
+                speaker, "capture_command", return_value=["wasapi_capture.exe"]
+            ) as capture,
             patch.object(speaker, "choose_device", return_value=["adb", "-s", "phone"]),
             patch.object(speaker, "receive") as receive,
         ):
             speaker.main()
-            receive.assert_called_once_with(
-                ["adb", "-s", "phone"], "stream", None, 1.0, False, "wasapi"
-            )
-
-    def test_capture_is_rejected_for_tone(self):
-        result = subprocess.run(
-            [sys.executable, str(HERE / "speaker.py"), "tone", "--capture", "pulse"],
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("--capture is available only for stream", result.stderr)
+            capture.assert_called_once_with()
+            receive.assert_called_once_with(["adb", "-s", "phone"], "stream", None, 1.0, False)
 
     def test_watch_is_rejected_for_tone(self):
         result = subprocess.run(
@@ -132,19 +124,6 @@ class Tests(unittest.TestCase):
             speaker.main()
             capture.assert_not_called()
             self.assertEqual(receive.call_args.args[1], "tone")
-
-    def test_wrong_platform_backend_rejected(self):
-        for windows, backend in [(True, "pulse"), (False, "wasapi")]:
-            with (
-                self.subTest(backend=backend),
-                patch.object(speaker, "IS_WINDOWS", windows),
-                patch.object(sys, "argv", ["adb-speaker", "stream", "--capture", backend]),
-                contextlib.redirect_stderr(io.StringIO()),
-                patch.object(speaker, "receive") as receive,
-            ):
-                with self.assertRaises(SystemExit):
-                    speaker.main()
-                receive.assert_not_called()
 
     def test_frozen_helpers_precede_system_path(self):
         with (
