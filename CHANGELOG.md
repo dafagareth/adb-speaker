@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Auto-wait and auto-reconnect in `adb-speaker stream` when the phone is not yet connected or disconnects mid-stream (use `--no-reconnect` to exit immediately).
+- Add monthly Dependabot updates for GitHub Actions workflows.
+- Add a PipeWire-Pulse / PulseAudio startup hint when Linux desktop capture stops before producing audio.
+
 ## 0.3.1 — 2027-01-01 (Experimental)
 
 Changes since `v0.3.0`.
