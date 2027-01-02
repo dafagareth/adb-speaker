@@ -32,10 +32,37 @@ class Tests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0)
                 self.assertEqual(result.stderr, "")
-                self.assertIn("stream: forward desktop audio", result.stdout)
-                self.assertIn("Streaming options:", result.stdout)
+                self.assertIn("stream", result.stdout)
+                self.assertIn("tone", result.stdout)
                 self.assertNotIn("--capture", result.stdout)
                 self.assertIn("python3 speaker.py stream", result.stdout)
+
+    def test_subcommand_help_shows_only_relevant_options(self):
+        stream_help = subprocess.run(
+            [sys.executable, str(HERE / "speaker.py"), "stream", "--help"],
+            env={**os.environ, "PATH": ""},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(stream_help.returncode, 0)
+        self.assertIn("--seconds", stream_help.stdout)
+        self.assertIn("--watch", stream_help.stdout)
+        self.assertIn("--no-reconnect", stream_help.stdout)
+        self.assertIn("--serial", stream_help.stdout)
+        self.assertIn("--gain", stream_help.stdout)
+
+        tone_help = subprocess.run(
+            [sys.executable, str(HERE / "speaker.py"), "tone", "--help"],
+            env={**os.environ, "PATH": ""},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(tone_help.returncode, 0)
+        self.assertIn("--serial", tone_help.stdout)
+        self.assertIn("--gain", tone_help.stdout)
+        self.assertNotIn("--seconds", tone_help.stdout)
+        self.assertNotIn("--watch", tone_help.stdout)
+        self.assertNotIn("--no-reconnect", tone_help.stdout)
 
     def test_cli_gain_defaults_and_overrides(self):
         for arguments, expected_gain in [
@@ -92,7 +119,7 @@ class Tests(unittest.TestCase):
             text=True,
         )
         self.assertEqual(result.returncode, 2)
-        self.assertIn("--no-reconnect is available only for stream", result.stderr)
+        self.assertIn("unrecognized arguments: --no-reconnect", result.stderr)
 
     def test_watch_is_rejected_for_tone(self):
         result = subprocess.run(
@@ -101,7 +128,7 @@ class Tests(unittest.TestCase):
             text=True,
         )
         self.assertEqual(result.returncode, 2)
-        self.assertIn("--watch is available only for stream", result.stderr)
+        self.assertIn("unrecognized arguments: --watch", result.stderr)
 
     def test_watch_is_rejected_on_windows(self):
         with (
