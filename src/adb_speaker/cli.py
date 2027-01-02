@@ -33,7 +33,7 @@ def main():
         usage="%(prog)s {stream,tone} [options]",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
+    parser.add_argument("-v", "--version", action="version", version="%(prog)s " + __version__)
     command = "python3 speaker.py" if parser.prog == "speaker.py" else parser.prog
     parser.epilog = f"""Examples:
   {command} {"stream":<25}Forward desktop audio
