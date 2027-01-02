@@ -37,6 +37,18 @@ class Tests(unittest.TestCase):
                 self.assertNotIn("--capture", result.stdout)
                 self.assertIn("python3 speaker.py stream", result.stdout)
 
+    def test_version_short_and_long_flags(self):
+        for flag in ("-v", "--version"):
+            with self.subTest(flag=flag):
+                result = subprocess.run(
+                    [sys.executable, str(HERE / "speaker.py"), flag],
+                    env={**os.environ, "PATH": ""},
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout.strip(), "speaker.py " + speaker.__version__)
+
     def test_subcommand_help_shows_only_relevant_options(self):
         stream_help = subprocess.run(
             [sys.executable, str(HERE / "speaker.py"), "stream", "--help"],
