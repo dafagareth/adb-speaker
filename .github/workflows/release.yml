@@ -42,7 +42,7 @@ jobs:
           if f'"{tag[1:]}"' not in source:
               raise SystemExit('Tag and package version differ.')
           PY
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
