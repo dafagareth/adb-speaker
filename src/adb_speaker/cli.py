@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 from . import __version__
-from .session import capture_command, choose_device, receive
+from .session import capture_command, choose_device, receive, stream_with_reconnect
 
 IS_WINDOWS = os.name == "nt"
 
@@ -73,6 +73,11 @@ Press Ctrl+C to stop playback. Adjust listening volume on the phone."""
         action="store_true",
         help="Show data rate, buffer size, underruns, and estimated presentation delay (Linux only).",
     )
+    stream.add_argument(
+        "--no-reconnect",
+        action="store_true",
+        help="Exit immediately if no phone is ready or if the phone disconnects.",
+    )
     if len(sys.argv) == 1:
         parser.print_help()
         return
@@ -83,6 +88,8 @@ Press Ctrl+C to stop playback. Adjust listening volume on the phone."""
         parser.error("--watch is available only for stream")
     if args.watch and IS_WINDOWS:
         parser.error("--watch is not supported on Windows")
+    if args.no_reconnect and args.mode != "stream":
+        parser.error("--no-reconnect is available only for stream")
     if args.seconds is not None and (
         not math.isfinite(args.seconds) or args.seconds <= 0 or args.mode != "stream"
     ):
@@ -95,13 +102,16 @@ Press Ctrl+C to stop playback. Adjust listening volume on the phone."""
             raise RuntimeError("Required command is missing: " + command)
     if args.mode == "stream" and IS_WINDOWS:
         capture_command()
-    receive(
-        choose_device(args.serial),
-        args.mode,
-        args.seconds,
-        args.gain,
-        args.watch,
-    )
+    if args.mode == "stream" and not args.no_reconnect:
+        stream_with_reconnect(args.serial, args.seconds, args.gain, args.watch)
+    else:
+        receive(
+            choose_device(args.serial),
+            args.mode,
+            args.seconds,
+            args.gain,
+            args.watch,
+        )
 
 
 def run():
