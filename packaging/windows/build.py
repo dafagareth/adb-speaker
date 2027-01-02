@@ -133,7 +133,7 @@ subprocess.run(
 )
 env["ANDROID_SERIAL"] = "nonexistent-smoke-device"
 result = subprocess.run(
-    [os.environ["COMSPEC"], "/d", "/c", r".\stream.bat"],
+    [os.environ["COMSPEC"], "/d", "/c", r".\stream.bat --no-reconnect"],
     cwd=bundle,
     env=env,
     input="\n",
