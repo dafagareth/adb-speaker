@@ -45,7 +45,7 @@ jobs:
         with:
           packages: 'platforms;android-35 build-tools;36.0.0'
       - run: python3 scripts/receiver.py build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: compiled-receiver
           path: build/classes.dex
@@ -62,7 +62,7 @@ jobs:
           path: build/ci-receiver
       - run: cp build/ci-receiver/classes.dex src/adb_speaker/assets/receiver.dex
       - run: make portable smoke
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: adb-speaker-linux-x86_64
           path: |
@@ -85,7 +85,7 @@ jobs:
           path: build/ci-receiver
       - run: Copy-Item build/ci-receiver/classes.dex src/adb_speaker/assets/receiver.dex
       - run: python packaging/windows/build.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: adb-speaker-windows-x86_64
           path: |
