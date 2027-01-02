@@ -418,3 +418,139 @@ while True:
             dex = Path(temp) / "receiver.dex"
             dex.write_bytes(b"dex\n")
             self.assertEqual(speaker.receiver_path(), dex)
+
+    def test_stream_with_reconnect_waits_at_startup_and_deduplicates_status(self):
+        outputs = iter(
+            [
+                "List of devices attached\n",
+                "List of devices attached\n",
+                "List of devices attached\none\tunauthorized\n",
+                "List of devices attached\none\tdevice\n",
+            ]
+        )
+        errors = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(speaker, "cache_dir", return_value=Path(temp)),
+            patch.object(
+                speaker.subprocess, "check_output", side_effect=lambda *a, **kw: next(outputs)
+            ),
+            patch.object(speaker, "_run_session") as run_session,
+            contextlib.redirect_stderr(errors),
+        ):
+            speaker.stream_with_reconnect(None, None, 1.0, False, retry_delay=0)
+        run_session.assert_called_once()
+        self.assertEqual(run_session.call_args.args[:2], (["adb", "-s", "one"], "stream"))
+        log = errors.getvalue()
+        self.assertEqual(log.count("No ADB devices found"), 1)
+        self.assertEqual(log.count("unauthorized"), 1)
+
+    def test_stream_with_reconnect_recovers_after_disconnect_without_cleanup_warning(self):
+        attempts = [0]
+
+        def fake_session(adb, mode, seconds, gain, watch, cleanup_warnings=None):
+            attempts[0] += 1
+            if attempts[0] == 1:
+                if cleanup_warnings is not None:
+                    cleanup_warnings.append("adb -s one shell rm -f /tmp/x")
+                raise speaker.DeviceUnavailableError("Phone disconnected")
+
+        errors = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(speaker, "cache_dir", return_value=Path(temp)),
+            patch.object(speaker, "choose_device", return_value=["adb", "-s", "one"]),
+            patch.object(speaker, "_run_session", side_effect=fake_session),
+            contextlib.redirect_stderr(errors),
+        ):
+            speaker.stream_with_reconnect(None, None, 1.0, False, retry_delay=0)
+        self.assertEqual(attempts[0], 2)
+        self.assertIn("Waiting to reconnect", errors.getvalue())
+        self.assertNotIn("Warning: phone cleanup incomplete", errors.getvalue())
+
+    def test_stream_with_reconnect_warns_cleanup_when_interrupted_disconnected(self):
+        def fake_session(adb, mode, seconds, gain, watch, cleanup_warnings=None):
+            if cleanup_warnings is not None:
+                cleanup_warnings.append("adb -s one shell rm -f /tmp/x")
+            raise speaker.DeviceUnavailableError("Phone disconnected")
+
+        errors = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(speaker, "cache_dir", return_value=Path(temp)),
+            patch.object(
+                speaker,
+                "choose_device",
+                side_effect=[["adb", "-s", "one"], KeyboardInterrupt()],
+            ),
+            patch.object(speaker, "_run_session", side_effect=fake_session),
+            contextlib.redirect_stderr(errors),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                speaker.stream_with_reconnect(None, None, 1.0, False, retry_delay=0)
+        self.assertIn("Warning: phone cleanup incomplete", errors.getvalue())
+        self.assertIn("adb -s one shell rm -f /tmp/x", errors.getvalue())
+
+    def test_stream_with_reconnect_fails_fast_on_multiple_devices_or_capture_error(self):
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(speaker, "cache_dir", return_value=Path(temp)),
+            patch.object(
+                speaker.subprocess,
+                "check_output",
+                return_value="List of devices attached\none\tdevice\ntwo\tdevice\n",
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "More than one ADB device"):
+                speaker.stream_with_reconnect(None, None, 1.0, False, retry_delay=0)
+
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(speaker, "cache_dir", return_value=Path(temp)),
+            patch.object(speaker, "choose_device", return_value=["adb", "-s", "one"]),
+            patch.object(
+                speaker,
+                "_run_session",
+                side_effect=RuntimeError("Desktop audio capture stopped unexpectedly."),
+            ) as run_session,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "capture stopped unexpectedly"):
+                speaker.stream_with_reconnect(None, None, 1.0, False, retry_delay=0)
+            self.assertEqual(run_session.call_count, 1)
+
+    def test_stream_with_reconnect_respects_seconds_while_waiting(self):
+        errors = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(speaker, "cache_dir", return_value=Path(temp)),
+            patch.object(
+                speaker.subprocess,
+                "check_output",
+                return_value="List of devices attached\n",
+            ),
+            patch.object(speaker, "_run_session") as run_session,
+            contextlib.redirect_stderr(errors),
+        ):
+            speaker.stream_with_reconnect(None, 0.03, 1.0, False, retry_delay=0.01)
+        run_session.assert_not_called()
+        self.assertIn("Waiting for phone", errors.getvalue())
+
+    def test_stream_with_reconnect_waits_for_explicit_serial(self):
+        states = iter(
+            [
+                SimpleNamespace(returncode=1, stdout="", stderr="error: device 'abc' not found\n"),
+                SimpleNamespace(returncode=0, stdout="device\n", stderr=""),
+            ]
+        )
+        errors = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(speaker, "cache_dir", return_value=Path(temp)),
+            patch.object(speaker.subprocess, "run", side_effect=lambda *a, **kw: next(states)),
+            patch.object(speaker, "_run_session") as run_session,
+            contextlib.redirect_stderr(errors),
+        ):
+            speaker.stream_with_reconnect("abc", None, 1.0, False, retry_delay=0)
+        run_session.assert_called_once()
+        self.assertEqual(run_session.call_args.args[:2], (["adb", "-s", "abc"], "stream"))
+        self.assertIn("device 'abc' not found", errors.getvalue())
