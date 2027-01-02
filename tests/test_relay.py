@@ -146,6 +146,17 @@ class LinuxRelayTest(unittest.TestCase):
         )
         self.assertEqual(output, b"")
 
+    def test_capture_failure_before_audio_hints_audio_server(self):
+        source = SimpleNamespace(fileno=lambda: 10)
+        destination = SimpleNamespace(fileno=lambda: 11)
+        control = SimpleNamespace(fileno=lambda: 12)
+        capture = SimpleNamespace(stdout=source, poll=lambda: 1)
+        receiver = SimpleNamespace(stdin=destination, stdout=control, poll=lambda: None)
+        with patch.object(speaker, "device_connected", return_value=True):
+            with self.assertRaisesRegex(RuntimeError, r"PipeWire-Pulse or PulseAudio"):
+                speaker.stream_linux(["adb"], capture, receiver, None, False, PacketClock())
+            self.assertNotIn("PipeWire-Pulse", str(speaker.capture_error(["adb"], True)))
+
 
 if __name__ == "__main__":
     unittest.main()
