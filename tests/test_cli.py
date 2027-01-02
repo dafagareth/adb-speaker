@@ -40,9 +40,20 @@ class Tests(unittest.TestCase):
     def test_cli_gain_defaults_and_overrides(self):
         for arguments, expected_gain in [
             (["stream"], 1.0),
-            (["tone"], 0.25),
             (["stream", "--gain", "0.5"], 0.5),
+        ]:
+            with (
+                self.subTest(arguments=arguments),
+                patch.object(sys, "argv", ["speaker.py", *arguments]),
+                patch.object(speaker.shutil, "which", return_value="/fake/tool"),
+                patch.object(speaker, "stream_with_reconnect") as stream_reconnect,
+            ):
+                speaker.main()
+                stream_reconnect.assert_called_once_with(None, None, expected_gain, False)
+        for arguments, expected_gain in [
+            (["tone"], 0.25),
             (["tone", "--gain", "1"], 1.0),
+            (["stream", "--no-reconnect"], 1.0),
         ]:
             with (
                 self.subTest(arguments=arguments),
@@ -68,12 +79,20 @@ class Tests(unittest.TestCase):
             patch.object(
                 speaker, "capture_command", return_value=["wasapi_capture.exe"]
             ) as capture,
-            patch.object(speaker, "choose_device", return_value=["adb", "-s", "phone"]),
-            patch.object(speaker, "receive") as receive,
+            patch.object(speaker, "stream_with_reconnect") as stream_reconnect,
         ):
             speaker.main()
             capture.assert_called_once_with()
-            receive.assert_called_once_with(["adb", "-s", "phone"], "stream", None, 1.0, False)
+            stream_reconnect.assert_called_once_with(None, None, 1.0, False)
+
+    def test_no_reconnect_is_rejected_for_tone(self):
+        result = subprocess.run(
+            [sys.executable, str(HERE / "speaker.py"), "tone", "--no-reconnect"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--no-reconnect is available only for stream", result.stderr)
 
     def test_watch_is_rejected_for_tone(self):
         result = subprocess.run(
