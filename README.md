@@ -29,7 +29,7 @@ adb-speaker tone                   # Play test notes
 adb-speaker stream --serial SERIAL # Pick a phone when multiple are connected
 ```
 
-Other flags: `--gain 0..1` (default `1` for stream, `0.25` for tone), `--seconds N`, and `--help`.
+Other flags: `--gain 0..1` (default `1` for stream, `0.25` for tone), `--seconds N`, `--no-reconnect`, and `--help`. `stream` waits for the phone and reconnects automatically if the cable disconnects.
 
 ## Wireless ADB (experimental)
 
