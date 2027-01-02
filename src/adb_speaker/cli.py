@@ -41,27 +41,31 @@ def main():
   {command} {"stream --serial SERIAL":<25}Select one connected phone
   {command} {"tone":<25}Play three test notes
 
-Enable USB debugging and authorize this computer on the phone first.
-Press Ctrl+C to stop playback. Adjust listening volume on the phone."""
-    parser.add_argument(
-        "mode",
-        choices=["stream", "tone"],
-        help="stream: forward desktop audio; tone: play three test notes",
+Run '{command} stream --help' or '{command} tone --help' for command options.
+Enable USB debugging and authorize this computer on the phone first."""
+    subparsers = parser.add_subparsers(dest="mode", metavar="{stream,tone}", required=True)
+
+    def add_device_options(subparser, default_gain):
+        subparser.add_argument(
+            "--serial",
+            default=os.environ.get("ANDROID_SERIAL"),
+            metavar="SERIAL",
+            help="Phone serial from adb devices (default: ANDROID_SERIAL or the only connected phone).",
+        )
+        subparser.add_argument(
+            "--gain",
+            type=float,
+            default=default_gain,
+            metavar="0..1",
+            help=f"Optional receiver gain (default: {default_gain:g}).",
+        )
+
+    stream = subparsers.add_parser(
+        "stream",
+        help="Forward desktop audio to the phone",
+        description="Stream desktop audio to your Android phone. Waits for the phone and reconnects automatically.",
     )
-    common = parser.add_argument_group("Device and volume")
-    common.add_argument(
-        "--serial",
-        default=os.environ.get("ANDROID_SERIAL"),
-        metavar="SERIAL",
-        help="Phone serial from adb devices (default: ANDROID_SERIAL or the only connected phone).",
-    )
-    common.add_argument(
-        "--gain",
-        type=float,
-        metavar="0..1",
-        help="Optional receiver gain (default: 1 for stream, 0.25 for test tones).",
-    )
-    stream = parser.add_argument_group("Streaming options")
+    add_device_options(stream, 1.0)
     stream.add_argument(
         "--seconds",
         type=float,
@@ -78,22 +82,23 @@ Press Ctrl+C to stop playback. Adjust listening volume on the phone."""
         action="store_true",
         help="Exit immediately if no phone is ready or if the phone disconnects.",
     )
+
+    tone = subparsers.add_parser(
+        "tone",
+        help="Play three test notes on the phone",
+        description="Play three test notes on your Android phone to check playback.",
+    )
+    add_device_options(tone, 0.25)
+
     if len(sys.argv) == 1:
         parser.print_help()
         return
     args = parser.parse_args()
-    if args.gain is None:
-        args.gain = 1.0 if args.mode == "stream" else 0.25
-    if args.watch and args.mode != "stream":
-        parser.error("--watch is available only for stream")
-    if args.watch and IS_WINDOWS:
-        parser.error("--watch is not supported on Windows")
-    if args.no_reconnect and args.mode != "stream":
-        parser.error("--no-reconnect is available only for stream")
-    if args.seconds is not None and (
-        not math.isfinite(args.seconds) or args.seconds <= 0 or args.mode != "stream"
-    ):
-        parser.error("--seconds must be positive and is available only for stream")
+    if args.mode == "stream":
+        if args.watch and IS_WINDOWS:
+            stream.error("--watch is not supported on Windows")
+        if args.seconds is not None and (not math.isfinite(args.seconds) or args.seconds <= 0):
+            stream.error("--seconds must be positive")
     if not math.isfinite(args.gain) or not 0 <= args.gain <= 1:
         parser.error("--gain must be between 0 and 1")
     required = ["adb", "parec"] if args.mode == "stream" and not IS_WINDOWS else ["adb"]
@@ -108,9 +113,9 @@ Press Ctrl+C to stop playback. Adjust listening volume on the phone."""
         receive(
             choose_device(args.serial),
             args.mode,
-            args.seconds,
+            getattr(args, "seconds", None),
             args.gain,
-            args.watch,
+            getattr(args, "watch", False),
         )
 
 
