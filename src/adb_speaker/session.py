@@ -68,8 +68,20 @@ def cache_dir():
     return Path.home() / ".cache/adb-speaker"
 
 
-def choose_device(serial):
+class DeviceUnavailableError(RuntimeError):
+    """Raised when the target Android phone is missing, not ready, or disconnected."""
+
+
+def choose_device(serial, quiet=False):
     if serial:
+        if quiet:
+            result = subprocess.run(
+                ["adb", "-s", serial, "get-state"], capture_output=True, text=True
+            )
+            if result.returncode == 0 and result.stdout.strip() == "device":
+                return ["adb", "-s", serial]
+            detail = result.stderr.strip() or f"ADB device {serial} is unavailable."
+            raise DeviceUnavailableError(detail)
         subprocess.run(["adb", "-s", serial, "get-state"], check=True, stdout=subprocess.DEVNULL)
         return ["adb", "-s", serial]
     output = subprocess.check_output(["adb", "devices"], text=True)
@@ -90,7 +102,7 @@ def choose_device(serial):
             "Select one with --serial SERIAL."
         )
     if not devices:
-        raise RuntimeError(
+        raise DeviceUnavailableError(
             "No ADB devices found. Check the USB data cable and enable USB debugging."
         )
 
@@ -107,7 +119,7 @@ def choose_device(serial):
         )
     if "offline" in states:
         hints.append("ADB device offline. Reconnect the device and try again.")
-    raise RuntimeError(
+    raise DeviceUnavailableError(
         " ".join(hints) or "No ADB device is ready. Check the status with adb devices."
     )
 
@@ -210,10 +222,20 @@ def device_connected(adb):
 
 def playback_error(adb, message):
     if not device_connected(adb):
-        return RuntimeError(
+        return DeviceUnavailableError(
             "Phone disconnected or unavailable. Reconnect USB, then run adb-speaker again."
         )
     return RuntimeError(message)
+
+
+def capture_error(adb, started):
+    message = "Desktop audio capture stopped unexpectedly."
+    if not started:
+        message += (
+            " Make sure PipeWire-Pulse or PulseAudio is running"
+            " (for example: systemctl --user start pipewire-pulse)."
+        )
+    return playback_error(adb, message)
 
 
 def stream_linux(adb, capture, receiver, seconds, watch, clock):
@@ -221,7 +243,7 @@ def stream_linux(adb, capture, receiver, seconds, watch, clock):
     import fcntl
 
     if capture.poll() is not None:
-        raise playback_error(adb, "Desktop audio capture stopped unexpectedly.")
+        raise capture_error(adb, False)
     source = capture.stdout.fileno()
     destination = receiver.stdin.fileno()
     control = receiver.stdout.fileno()
@@ -239,13 +261,14 @@ def stream_linux(adb, capture, receiver, seconds, watch, clock):
     sync_rounds = 0
     limit = RATE * 4 * 50 // 1000
     dropped = 0
+    got_audio = False
     deadline = time.monotonic() + seconds if seconds else None
     try:
         while True:
             if receiver.poll() is not None:
                 raise playback_error(adb, "The phone receiver stopped unexpectedly.")
             if capture.poll() is not None:
-                raise playback_error(adb, "Desktop audio capture stopped unexpectedly.")
+                raise capture_error(adb, got_audio)
             remaining = deadline - time.monotonic() if deadline else 0.1
             if remaining <= 0:
                 break
@@ -278,7 +301,8 @@ def stream_linux(adb, capture, receiver, seconds, watch, clock):
             if source in readable:
                 data = os.read(source, 65536)
                 if not data:
-                    raise playback_error(adb, "Desktop audio capture stopped unexpectedly.")
+                    raise capture_error(adb, got_audio)
+                got_audio = True
                 pending.extend(data)
                 timestamps.append((len(data), time.monotonic_ns()))
                 if len(pending) > limit:
@@ -318,133 +342,213 @@ def stream_linux(adb, capture, receiver, seconds, watch, clock):
             )
 
 
+def _run_session(adb, mode, seconds, gain=0.25, watch=False, cleanup_warnings=None):
+    capture_args = capture_command() if mode == "stream" else None
+    dex = receiver_path()
+    receiver = capture = None
+    label = "adb-speaker-" + os.urandom(4).hex()
+    ready_path = REMOTE + "." + label + ".ready"
+    display = ("terminal" if sys.stderr.isatty() else "log") if watch else "quiet"
+    try:
+        try:
+            subprocess.run([*adb, "push", str(dex), REMOTE], check=True, stdout=subprocess.DEVNULL)
+        except subprocess.CalledProcessError:
+            raise playback_error(adb, "Failed to push receiver to the phone.") from None
+        transport = ["exec-in"] if IS_WINDOWS else ["shell", "-T"]
+        receiver_args = [
+            *adb,
+            *transport,
+            "CLASSPATH=" + REMOTE,
+            "app_process",
+            "/",
+            "--nice-name=" + label,
+            "AdbSpeaker",
+            str(gain),
+            display,
+        ]
+        if IS_WINDOWS:
+            receiver_args.append(ready_path)
+            # The virtual Windows audio endpoint adds scheduling jitter; use more phone-side headroom.
+            receiver_args.append("60")
+        elif mode == "stream":
+            receiver_args.extend(["-", "30", "packet-v1"])
+        receiver = subprocess.Popen(
+            receiver_args,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL if IS_WINDOWS else subprocess.PIPE,
+        )
+        if receiver.stdin is None:
+            raise RuntimeError("Receiver input pipe was not created.")
+        try:
+            if IS_WINDOWS:
+                wait_ready_windows(adb, receiver, ready_path)
+            else:
+                wait_ready(receiver)
+        except RuntimeError as error:
+            raise playback_error(adb, str(error)) from None
+        if mode == "tone":
+            try:
+                receiver.communicate(tone(), timeout=15)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("The phone receiver did not finish the tone test.") from None
+            if receiver.returncode:
+                raise playback_error(adb, "The phone rejected audio playback; see its error above.")
+        else:
+            if capture_args is None:
+                raise RuntimeError("Capture command was not selected.")
+            try:
+                clock = synchronize_clock(receiver) if not IS_WINDOWS else None
+            except RuntimeError as error:
+                raise playback_error(adb, str(error)) from None
+            capture = subprocess.Popen(
+                capture_args, stdout=receiver.stdin if IS_WINDOWS else subprocess.PIPE
+            )
+            if IS_WINDOWS:
+                receiver.stdin.close()
+            deadline = time.monotonic() + seconds if seconds else None
+            print(
+                "Streaming desktop playback to the phone ("
+                + ("wasapi" if IS_WINDOWS else "pulse")
+                + "). Ctrl+C stops it.",
+                flush=True,
+            )
+            if not IS_WINDOWS:
+                stream_linux(adb, capture, receiver, seconds, watch, clock)
+                return
+            while True:
+                if receiver.poll() is not None:
+                    raise playback_error(adb, "The phone receiver stopped unexpectedly.")
+                if capture.poll() is not None:
+                    raise playback_error(adb, "Desktop audio capture stopped unexpectedly.")
+                if deadline and time.monotonic() >= deadline:
+                    break
+                time.sleep(0.1)
+    finally:
+        if watch and sys.stderr.isatty():
+            print(file=sys.stderr)
+        stop(capture)
+        if capture and capture.stdout is not None:
+            capture.stdout.close()
+        if receiver:
+            if receiver.stdin and not receiver.stdin.closed:
+                try:
+                    receiver.stdin.close()
+                except BrokenPipeError:
+                    pass
+            try:
+                receiver.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                stop(receiver)
+            if receiver.stdout is not None:
+                receiver.stdout.close()
+        # Only stop our unique receiver, never other app_process sessions.
+        try:
+            if not device_connected(adb):
+                raise OSError("Phone unavailable")
+            pids = subprocess.run(
+                [*adb, "shell", "pidof", label], capture_output=True, text=True, timeout=3
+            ).stdout.split()
+            for pid in pids:
+                if pid.isdigit():
+                    subprocess.run(
+                        [*adb, "shell", "kill", pid],
+                        timeout=3,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+            for path in (ready_path, REMOTE) if IS_WINDOWS else (REMOTE,):
+                result = subprocess.run(
+                    [*adb, "shell", "unlink", path],
+                    timeout=3,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                if result.returncode:
+                    raise OSError("Could not remove temporary receiver files")
+        except (OSError, subprocess.SubprocessError):
+            cleanup = shlex.join([*adb, "shell", "rm", "-f", ready_path, REMOTE])
+            if cleanup_warnings is not None:
+                cleanup_warnings.append(cleanup)
+            else:
+                print(
+                    "Warning: phone cleanup incomplete. After reconnecting, run: " + cleanup,
+                    file=sys.stderr,
+                )
+
+
 def receive(adb, mode, seconds, gain=0.25, watch=False):
     # Serialize sessions across all checkouts to avoid overwriting an active receiver.
     lock_dir = cache_dir()
     lock_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock_name = lock_dir / "session.lock"
     with session_lock(lock_name):
-        capture_args = capture_command() if mode == "stream" else None
-        dex = receiver_path()
-        receiver = capture = None
-        label = "adb-speaker-" + os.urandom(4).hex()
-        ready_path = REMOTE + "." + label + ".ready"
-        display = ("terminal" if sys.stderr.isatty() else "log") if watch else "quiet"
+        _run_session(adb, mode, seconds, gain, watch)
+
+
+def wait_for_device(serial, deadline, retry_delay=1.0):
+    announced = None
+    while True:
         try:
-            subprocess.run([*adb, "push", str(dex), REMOTE], check=True, stdout=subprocess.DEVNULL)
-            transport = ["exec-in"] if IS_WINDOWS else ["shell", "-T"]
-            receiver_args = [
-                *adb,
-                *transport,
-                "CLASSPATH=" + REMOTE,
-                "app_process",
-                "/",
-                "--nice-name=" + label,
-                "AdbSpeaker",
-                str(gain),
-                display,
-            ]
-            if IS_WINDOWS:
-                receiver_args.append(ready_path)
-                # The virtual Windows audio endpoint adds scheduling jitter; use more phone-side headroom.
-                receiver_args.append("60")
-            elif mode == "stream":
-                receiver_args.extend(["-", "30", "packet-v1"])
-            receiver = subprocess.Popen(
-                receiver_args,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.DEVNULL if IS_WINDOWS else subprocess.PIPE,
-            )
-            if receiver.stdin is None:
-                raise RuntimeError("Receiver input pipe was not created.")
-            try:
-                if IS_WINDOWS:
-                    wait_ready_windows(adb, receiver, ready_path)
-                else:
-                    wait_ready(receiver)
-            except RuntimeError as error:
-                raise playback_error(adb, str(error)) from None
-            if mode == "tone":
-                try:
-                    receiver.communicate(tone(), timeout=15)
-                except subprocess.TimeoutExpired:
-                    raise RuntimeError("The phone receiver did not finish the tone test.") from None
-                if receiver.returncode:
-                    raise playback_error(
-                        adb, "The phone rejected audio playback; see its error above."
-                    )
+            return choose_device(serial, quiet=True)
+        except DeviceUnavailableError as error:
+            message = str(error)
+            if message != announced:
+                print(f"{message} Waiting for phone... (Ctrl+C to stop)", file=sys.stderr)
+                announced = message
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                time.sleep(min(retry_delay, remaining))
             else:
-                if capture_args is None:
-                    raise RuntimeError("Capture command was not selected.")
-                clock = synchronize_clock(receiver) if not IS_WINDOWS else None
-                capture = subprocess.Popen(
-                    capture_args, stdout=receiver.stdin if IS_WINDOWS else subprocess.PIPE
-                )
-                if IS_WINDOWS:
-                    receiver.stdin.close()
-                deadline = time.monotonic() + seconds if seconds else None
-                print(
-                    "Streaming desktop playback to the phone ("
-                    + ("wasapi" if IS_WINDOWS else "pulse")
-                    + "). Ctrl+C stops it.",
-                    flush=True,
-                )
-                if not IS_WINDOWS:
-                    stream_linux(adb, capture, receiver, seconds, watch, clock)
+                time.sleep(retry_delay)
+
+
+def stream_with_reconnect(serial, seconds, gain=1.0, watch=False, retry_delay=1.0):
+    # Hold the session lock across reconnect waits so another instance cannot interleave.
+    lock_dir = cache_dir()
+    lock_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock_name = lock_dir / "session.lock"
+    deadline = time.monotonic() + seconds if seconds else None
+    pending_cleanup = []
+    with session_lock(lock_name):
+        try:
+            while True:
+                adb = wait_for_device(serial, deadline, retry_delay)
+                if adb is None:
                     return
-                while True:
-                    if receiver.poll() is not None:
-                        raise playback_error(adb, "The phone receiver stopped unexpectedly.")
-                    if capture.poll() is not None:
-                        raise playback_error(adb, "Desktop audio capture stopped unexpectedly.")
-                    if deadline and time.monotonic() >= deadline:
-                        break
-                    time.sleep(0.1)
-        finally:
-            if watch and sys.stderr.isatty():
-                print(file=sys.stderr)
-            stop(capture)
-            if capture and capture.stdout is not None:
-                capture.stdout.close()
-            if receiver:
-                if receiver.stdin and not receiver.stdin.closed:
-                    try:
-                        receiver.stdin.close()
-                    except BrokenPipeError:
-                        pass
+                remaining = deadline - time.monotonic() if deadline is not None else None
+                if remaining is not None and remaining <= 0:
+                    return
+                pending_cleanup.clear()
                 try:
-                    receiver.wait(timeout=4)
-                except subprocess.TimeoutExpired:
-                    stop(receiver)
-                if receiver.stdout is not None:
-                    receiver.stdout.close()
-            # Only stop our unique receiver, never other app_process sessions.
-            try:
-                if not device_connected(adb):
-                    raise OSError("Phone unavailable")
-                pids = subprocess.run(
-                    [*adb, "shell", "pidof", label], capture_output=True, text=True, timeout=3
-                ).stdout.split()
-                for pid in pids:
-                    if pid.isdigit():
-                        subprocess.run(
-                            [*adb, "shell", "kill", pid],
-                            timeout=3,
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                        )
-                for path in (ready_path, REMOTE) if IS_WINDOWS else (REMOTE,):
-                    result = subprocess.run(
-                        [*adb, "shell", "unlink", path],
-                        timeout=3,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
+                    _run_session(
+                        adb,
+                        "stream",
+                        remaining,
+                        gain,
+                        watch,
+                        cleanup_warnings=pending_cleanup,
                     )
-                    if result.returncode:
-                        raise OSError("Could not remove temporary receiver files")
-            except (OSError, subprocess.SubprocessError):
-                cleanup = shlex.join([*adb, "shell", "rm", "-f", ready_path, REMOTE])
+                    return
+                except DeviceUnavailableError:
+                    if deadline is not None and deadline - time.monotonic() <= 0:
+                        return
+                    print(
+                        "Phone disconnected. Waiting to reconnect... (Ctrl+C to stop)",
+                        file=sys.stderr,
+                    )
+                    sleep_for = (
+                        min(retry_delay, deadline - time.monotonic())
+                        if deadline is not None
+                        else retry_delay
+                    )
+                    if sleep_for > 0:
+                        time.sleep(sleep_for)
+        finally:
+            if pending_cleanup:
                 print(
-                    "Warning: phone cleanup incomplete. After reconnecting, run: " + cleanup,
+                    "Warning: phone cleanup incomplete. After reconnecting, run: "
+                    + pending_cleanup[-1],
                     file=sys.stderr,
                 )
